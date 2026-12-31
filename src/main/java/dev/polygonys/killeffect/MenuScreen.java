@@ -9,7 +9,7 @@ import java.util.function.Supplier;
 
 public class MenuScreen extends Screen {
     private static final int W = 240;
-    private static final int H = 214;
+    private static final int H = 236;
     private final Screen parent;
     private int row;
 
@@ -27,13 +27,15 @@ public class MenuScreen extends Screen {
             c.effect = (c.effect + 1) % Config.EFFECT_NAMES.length;
             clearAndInit();
         });
-        option(() -> "Тело лежит: " + c.lieTime + " сек", () -> c.lieTime = c.lieTime % 6 + 1);
+        option(() -> (c.effect == Config.GIFT ? "Подарок стоит: " : "Тело лежит: ") + c.lieTime + " сек", () -> c.lieTime = c.lieTime % 6 + 1);
         if (c.effect == Config.FLING) {
             option(() -> "Сила отброса: " + c.power + "%", () -> c.power = c.power >= 130 ? 80 : c.power + 10);
             option(() -> "Пролом в стене: " + (c.crater ? "ВКЛ" : "ВЫКЛ"), () -> c.crater = !c.crater);
             option(() -> "Борозда на полу: " + (c.furrow ? "ВКЛ" : "ВЫКЛ"), () -> c.furrow = !c.furrow);
             option(() -> "Следы держатся: " + c.marksTime + " сек", () -> c.marksTime = c.marksTime >= 30 ? 5 : c.marksTime + 5);
         }
+        option(() -> "Звуки: " + (c.sounds ? "ВКЛ" : "ВЫКЛ"), () -> c.sounds = !c.sounds);
+        option(() -> "Для PvP-серверов: " + (c.pvpMode ? "ВКЛ" : "ВЫКЛ"), () -> c.pvpMode = !c.pvpMode);
         option(() -> "Показать пример (в мире)", () -> {
             if (client.world != null) {
                 c.save();
@@ -44,11 +46,11 @@ public class MenuScreen extends Screen {
     }
 
     private void option(Supplier<String> label, Runnable action) {
-        int y = (height - H) / 2 + 24 + row++ * 22;
+        int y = (height - H) / 2 + 24 + row++ * 21;
         addDrawableChild(ButtonWidget.builder(Text.literal(label.get()), button -> {
             action.run();
             button.setMessage(Text.literal(label.get()));
-        }).dimensions((width - W) / 2 + 10, y, W - 20, 20).build());
+        }).dimensions((width - W) / 2 + 10, y, W - 20, 19).build());
     }
 
     @Override

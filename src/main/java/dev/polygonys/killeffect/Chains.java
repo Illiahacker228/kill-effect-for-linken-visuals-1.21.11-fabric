@@ -13,7 +13,7 @@ import java.util.List;
 /** Металлические цепи: обматывают тело, сжимают и тянут к полу. */
 public class Chains {
     private static final Identifier WHITE = Identifier.of("killeffect", "textures/white.png");
-    public static final double DROP = 2.3; // секунда, когда цепи отпускают
+    public static final double DROP = 3.7; // секунда, когда цепи отпускают
     private static final float LINK = 0.13f; // длина звена в блоках
 
     public static void render(WorldRenderContext context, MatrixStack.Entry entry, int light, int alpha, double t,
@@ -50,7 +50,7 @@ public class Chains {
                     (float) Math.sin(a) * radius));
             Vector3f hold = body.transformPosition(new Vector3f((float) Math.signum(Math.cos(a)) * 8.5f * squeeze,
                     top ? 22 : 14, (float) Math.signum(Math.sin(a)) * 3f * squeeze));
-            double grow = top ? Corpse.ease((t - 0.45) / 0.4) : wrap;
+            double grow = top ? Corpse.ease((t - DROP + 1.85) / 0.4) : wrap;
             if (grow <= 0 || t > DROP + 0.7) continue;
             Vector3f tip = new Vector3f(anchor).lerp(hold, (float) grow);
             double falling = Math.max(0, t - DROP);
@@ -60,7 +60,7 @@ public class Chains {
             }
             // свободная цепь провисает, натянутая прямая
             float sag = falling > 0 ? (float) Math.min(1.2, falling * 3)
-                    : top ? 0f : 0.3f * (float) (1.0 - Corpse.ease((t - 0.8) / 0.4));
+                    : top ? 0f : 0.3f * (float) (1.0 - Corpse.ease((t - DROP + 1.5) / 0.4));
             float floor = ground.transformPosition(new Vector3f(0, 0.02f, 0)).y;
             List<Vector3f> strand = new ArrayList<>();
             for (int k = 0; k <= 10; k++) {

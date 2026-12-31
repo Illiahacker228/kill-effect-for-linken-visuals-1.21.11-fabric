@@ -12,15 +12,18 @@ public class Config {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("killeffect.json");
 
-    public static final String[] EFFECT_NAMES = {"Цепи", "Отброс"};
+    public static final String[] EFFECT_NAMES = {"Цепи", "Отброс", "Подарок"};
     public static final int CHAINS = 0;
     public static final int FLING = 1;
+    public static final int GIFT = 2;
 
     public boolean enabled = true;
     public int effect = CHAINS;
     public int power = 100;    // сила отброса, %
     public boolean crater = true; // пролом в стене
     public boolean furrow = true; // борозда на полу
+    public boolean sounds = true;
+    public boolean pvpMode = true; // эффект, даже если сервер просто убирает проигравшего
     public int marksTime = 10; // сколько секунд держатся следы
     public int lieTime = 3;    // сколько секунд лежит
 

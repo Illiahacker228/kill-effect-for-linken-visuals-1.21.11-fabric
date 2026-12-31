@@ -59,7 +59,16 @@ public class Ragdoll {
             {2.10, 2.3, 0.18, 0.60, 0.08, 0.45, 1.90, 1.10, 0},
             {2.60, 2.3, 0.28, 1.15, 0.08, 0.50, 1.90, 1.10, 0}};  // голова вниз
 
-    private enum State { STAND, FLY, LANDED, WALL_HIT, SLUMPED, SIT }
+    private static final double[][] GIFT = { // подарок: стоит, проваливается в коробку, смотрит вверх, пригибается
+            STAND,
+            {2.00, 12, 0, 0, 0, 0.1, 0, 0, 0},
+            {2.18, 7, 0.15, 0.20, 1.60, 2.20, 1.40, -0.30, 1.0}, // провалился, руки взлетели
+            {2.34, 2.3, 0.00, -0.10, 0.50, 1.10, 2.50, 0.30, 0.4},
+            {2.70, 2.3, 0.00, -0.65, 0.20, 0.80, 2.50, 0.30, 0.3}, // увидел крышку
+            {2.98, 2.3, 0.00, -0.65, 0.20, 0.80, 2.50, 0.30, 0.3},
+            {3.16, 2.3, 0.28, 0.90, 0.30, 1.00, 2.50, 0.30, 0.2}}; // пригнулся
+
+    private enum State { STAND, FLY, LANDED, WALL_HIT, SLUMPED, SIT, GIFT }
 
     public final double[][] p = new double[COUNT][3];
     private final World world;
@@ -96,6 +105,10 @@ public class Ragdoll {
         start(State.SIT);
     }
 
+    public void gift() {
+        start(State.GIFT);
+    }
+
     private void start(State next) {
         state = next;
         from = pose.clone();
@@ -106,6 +119,16 @@ public class Ragdoll {
         return state == State.LANDED;
     }
 
+    /** Сел у стены после удара. */
+    public boolean seated() {
+        return state == State.SLUMPED;
+    }
+
+    /** Высота пола под телом (когда оно на нём лежит). */
+    public double floorY() {
+        return y;
+    }
+
     public double speed(int i) {
         return Math.sqrt(vx * vx + vz * vz);
     }
@@ -113,8 +136,8 @@ public class Ragdoll {
     public void step() {
         time += STEP;
         if (state == State.STAND) return;
-        if (state == State.SIT) {
-            sample(SIT);
+        if (state == State.SIT || state == State.GIFT) {
+            sample(state == State.SIT ? SIT : GIFT);
             build();
             return;
         }

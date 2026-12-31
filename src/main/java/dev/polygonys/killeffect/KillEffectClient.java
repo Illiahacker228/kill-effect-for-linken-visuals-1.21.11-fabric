@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.player.SkinTextures;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.Vec3d;
@@ -25,8 +26,13 @@ public class KillEffectClient implements ClientModInitializer {
     private static final List<Corpse> corpses = new ArrayList<>();
     private static ClientWorld lastWorld;
 
-    /** Когда ударил и с какой стороны. */
-    private record Hit(long time, Vec3d direction) {
+    /** Кого ударил: когда, с какой стороны и где его видели в последний раз. */
+    private static final class Hit {
+        long time;
+        Vec3d direction;
+        SkinTextures skin; // запоминаем сразу: после выхода игрока скин уже не получить
+        Vec3d pos;
+        float yaw;
     }
 
     @Override
@@ -36,8 +42,13 @@ public class KillEffectClient implements ClientModInitializer {
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (player == MinecraftClient.getInstance().player && entity instanceof AbstractClientPlayerEntity victim) {
                 Vec3d from = player.getLerpedPos(1f);
-                Vec3d to = victim.getLerpedPos(1f);
-                hits.put(victim, new Hit(System.nanoTime(), new Vec3d(to.x - from.x, 0, to.z - from.z)));
+                Hit hit = new Hit();
+                hit.time = System.nanoTime();
+                hit.pos = victim.getLerpedPos(1f);
+                hit.yaw = victim.bodyYaw;
+                hit.skin = victim.getSkin();
+                hit.direction = new Vec3d(hit.pos.x - from.x, 0, hit.pos.z - from.z);
+                hits.put(victim, hit);
             }
             return ActionResult.PASS;
         });
@@ -56,19 +67,44 @@ public class KillEffectClient implements ClientModInitializer {
         }
         if (client.world == null || client.player == null) return;
 
+        if (client.player.isDead()) hits.clear();
+
         long now = System.nanoTime();
         Iterator<Map.Entry<AbstractClientPlayerEntity, Hit>> it = hits.entrySet().iterator();
         while (it.hasNext()) {
-            Map.Entry<AbstractClientPlayerEntity, Hit> hit = it.next();
-            AbstractClientPlayerEntity victim = hit.getKey();
-            if (now - hit.getValue().time() > REMEMBER_HIT) {
+            Map.Entry<AbstractClientPlayerEntity, Hit> entry = it.next();
+            AbstractClientPlayerEntity victim = entry.getKey();
+            Hit hit = entry.getValue();
+            long age = now - hit.time;
+            if (age > REMEMBER_HIT) {
                 it.remove();
-            } else if (victim.isDead()) {
-                if (config.enabled) corpses.add(Corpse.of(client, victim, hit.getValue().direction()));
+            } else if (defeated(client, victim, hit, age / 1e9)) {
+                if (config.enabled) {
+                    corpses.add(Corpse.of(client, victim, hit.skin, hit.pos, hit.yaw, hit.direction));
+                }
                 it.remove();
+            } else {
+                hit.pos = victim.getLerpedPos(1f);
+                hit.yaw = victim.bodyYaw;
             }
         }
         corpses.removeIf(Corpse::finished);
+    }
+
+    /** Умер по-настоящему или (на PvP-серверах) просто пропал после твоего удара. */
+    private static boolean defeated(MinecraftClient client, AbstractClientPlayerEntity victim, Hit hit, double seconds) {
+        if (victim.isDead()) return true;
+        if (!config.pvpMode) return false;
+
+        boolean present = !victim.isRemoved() && client.world.getEntityById(victim.getId()) == victim;
+        if (!present) {
+            // сервер убрал игрока; далёких не считаем, они могли просто выйти из прорисовки
+            return seconds < 3 && client.player.getLerpedPos(1f).squaredDistanceTo(hit.pos) < 100;
+        }
+        if (victim.isSpectator()) return seconds < 3;
+        if (victim.isInvisible()) return seconds < 0.75;
+        // телепортировали в лобби или на точку возрождения
+        return seconds < 1 && victim.getLerpedPos(1f).squaredDistanceTo(hit.pos) > 36;
     }
 
     /** Показать эффект на копии себя, чтобы проверить без убийства. */

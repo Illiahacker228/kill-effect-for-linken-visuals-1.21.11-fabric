@@ -53,8 +53,7 @@ public class Marks {
         if (!down || body.speed(Ragdoll.LS) < 0.5) return;
         double x = (body.p[Ragdoll.LS][0] + body.p[Ragdoll.RS][0]) / 2;
         double z = (body.p[Ragdoll.LS][2] + body.p[Ragdoll.RS][2]) / 2;
-        double lowest = Math.min(body.p[Ragdoll.LH][1], body.p[Ragdoll.RH][1]);
-        double floor = lowest - 2.2 * Ragdoll.PX; // радиус бедра
+        double floor = body.floorY(); // ровно поверхность блока
         if (path.isEmpty()) {
             double hx = (body.p[Ragdoll.LH][0] + body.p[Ragdoll.RH][0]) / 2;
             double hz = (body.p[Ragdoll.LH][2] + body.p[Ragdoll.RH][2]) / 2;
@@ -64,11 +63,12 @@ public class Marks {
         double dx = x - last[0], dz = z - last[2];
         double step = Math.sqrt(dx * dx + dz * dz);
         if (step < 0.15) return;
-        path.add(new double[]{x, last[1], z});
+        path.add(new double[]{x, floor, z});
         for (int i = 0; i < 4; i++) {
             double s = (random.nextBoolean() ? 1 : -1) * (0.3 + random.nextDouble() * 0.25);
-            clods.add(new double[]{x - dz / step * s, last[1] + 0.04, z + dx / step * s,
-                    0.025 + random.nextDouble() * 0.045, random.nextDouble() * 6.28});
+            double size = 0.025 + random.nextDouble() * 0.045;
+            clods.add(new double[]{x - dz / step * s, floor + size * 0.15, z + dx / step * s, // наполовину в земле
+                    size, random.nextDouble() * 6.28});
         }
     }
 
@@ -162,7 +162,7 @@ public class Marks {
                               ClientWorld world, int alpha) {
         // поперечное сечение: вал, склон, тёмное дно, склон, вал
         double[] offset = {-0.48, -0.33, -0.18, 0, 0.18, 0.33, 0.48};
-        double[] height = {0.004, 0.11, 0.015, 0.008, 0.015, 0.11, 0.004};
+        double[] height = {0.002, 0.05, 0.006, 0.003, 0.006, 0.05, 0.002};
         double[] tone = {0.95, 1.0, 0.45, 0.28, 0.45, 1.0, 0.95};
 
         double[] mid = path.get(path.size() / 2);
