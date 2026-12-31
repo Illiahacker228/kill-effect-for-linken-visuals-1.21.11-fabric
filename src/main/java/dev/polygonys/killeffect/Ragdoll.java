@@ -2,7 +2,10 @@ package dev.polygonys.killeffect;
 
 import java.util.List;
 
-/** Физика тела: точки-суставы, связи между ними, гравитация и столкновения с блоками. Без классов Minecraft. */
+/**
+ * Постановочная анимация тела: позы по ключевым кадрам, а физика только двигает тело
+ * целиком (полёт, пол, стена). Без классов Minecraft.
+ */
 public class Ragdoll {
     /** Коробки коллизии блока {minX, minY, minZ, maxX, maxY, maxZ} в координатах мира. */
     public interface World {
@@ -14,261 +17,277 @@ public class Ragdoll {
     public static final double PX = 0.9375 / 16.0; // пиксель модели в блоках
     public static final double STEP = 1.0 / 120.0;
 
-    // стойка в пикселях модели: x влево от игрока, y вверх, z вперёд
-    private static final double[][] POSE = {
-            {5, 22, 0}, {-5, 22, 0}, {2, 12, 0}, {-2, 12, 0}, {0, 18, 3}, {0, 28, 0},
-            {-6, 18, 0}, {6, 18, 0}, {-6, 12, 0}, {6, 12, 0}, {-2, 6, 0.3}, {2, 6, 0.3}, {-2, 0, 0}, {2, 0, 0}};
-    private static final double[] RADIUS = {2.2, 2.2, 2.2, 2.2, 0.8, 4, 1.8, 1.8, 1.8, 1.8, 2, 2, 2, 2};
+    private static final double FLAT = Math.PI / 2;
+    private static final double GRAVITY = 18;
+
+    // поза: {время, высота таза (пикс), наклон туловища, голова, плечо, предплечье, бедро, голень, руки в стороны}
+    // наклон и голова: плюс = вперёд. Руки и ноги: 0 = вниз, плюс = вперёд, FLAT = горизонтально
+    private static final double[] STAND = {0, 12, 0, 0, 0, 0.1, 0, 0, 0};
+
+    private static final double[][] FLIGHT = {
+            STAND,
+            {0.09, 12, 0.55, 0.60, 1.10, 1.45, 0.60, 0.20, 0.5},  // удар: согнуло пополам
+            {0.28, 12, -0.20, 0.45, 1.65, 1.80, 1.20, 0.90, 1.2}, // руки и ноги вперёд
+            {0.55, 10, -1.05, 0.55, 1.90, 2.05, 1.75, 1.45, 1.5}, // ложится в воздухе
+            {0.80, 9, -1.35, 0.40, 2.00, 2.15, 1.85, 1.55, 1.5}};
+
+    private static final double[][] LAND = {
+            {0.08, 2.3, -FLAT, 0.55, 2.35, 2.55, 2.20, 1.95, 2.0}, // спина коснулась, ноги и руки взлетели
+            {0.22, 2.9, -1.45, 0.20, 1.90, 1.95, 1.85, 1.75, 2.4}, // отскок
+            {0.38, 2.3, -FLAT, -0.10, FLAT, FLAT, FLAT, FLAT, 2.8},
+            {0.60, 2.3, -FLAT, 0.00, FLAT, FLAT, FLAT, FLAT, 3.0}};
+
+    private static final double[][] WALL = {
+            {0.06, 12, -0.05, -0.35, 1.90, 2.10, 1.35, 0.90, 1.5}, // впечатало: конечности по инерции вперёд
+            {0.22, 12, 0.10, 0.70, 0.90, 1.10, 0.55, 0.20, 1.0},
+            {0.45, 11, -0.08, 0.75, 0.15, 0.30, 0.35, -0.10, 0.8}};
+
+    private static final double[][] SLUMP = { // сполз по стене и сел
+            {0.16, 2.6, -0.16, 0.45, 0.45, 0.55, 1.80, 1.20, 1.0},
+            {0.34, 2.3, -0.10, 0.75, 0.20, 0.45, 1.65, 1.50, 1.0},
+            {0.65, 2.3, -0.12, 0.95, 0.15, 0.50, FLAT, FLAT, 1.0}};
+
+    private static final double[][] SIT = { // цепи подняли, подержали и отпустили на попу
+            STAND,
+            {0.45, 25, -0.08, 0.15, 0.05, 0.10, 0.10, -0.20, 0},  // подняли над полом
+            {0.70, 27, -0.12, -0.45, 0.05, 0.20, 0.55, -0.45, 0}, // вырывается: голова вверх, ноги брыкаются
+            {0.95, 26, -0.02, 0.10, 0.05, 0.10, -0.20, -0.50, 0},
+            {1.20, 27, -0.08, -0.30, 0.05, 0.20, 0.45, -0.20, 0},
+            {1.40, 26, 0.02, 0.35, 0.05, 0.10, 0.05, -0.10, 0},   // обмяк
+            {1.72, 2.3, -0.22, -0.25, 0.30, 0.60, 1.95, 1.05, 0}, // упал на попу
+            {1.88, 3.2, 0.05, 0.20, 0.10, 0.40, 1.85, 1.15, 0},   // отскок
+            {2.10, 2.3, 0.18, 0.60, 0.08, 0.45, 1.90, 1.10, 0},
+            {2.60, 2.3, 0.28, 1.15, 0.08, 0.50, 1.90, 1.10, 0}};  // голова вниз
+
+    private enum State { STAND, FLY, LANDED, WALL_HIT, SLUMPED, SIT }
 
     public final double[][] p = new double[COUNT][3];
-    private final double[][] old = new double[COUNT][3];
     private final World world;
-    private final java.util.ArrayList<double[]> links = new java.util.ArrayList<>(); // {a, b, длина, жёсткость}
-    private final boolean[] onFloor = new boolean[COUNT];
+    private State state = State.STAND;
+    private double[] pose = STAND.clone();
+    private double[] from = STAND.clone(); // поза в начале текущей фазы
+    private double time;                   // время в текущей фазе
 
-    /** Первый сильный удар о стену: точка {x,y,z}, нормаль {x,z}, скорость. */
+    private double x, y, z;       // точка под тазом
+    private double vx, vy, vz;
+    private double yaw;           // радианы
+
+    /** Удар о стену: точка {x,y,z}, нормаль {x,z}, скорость. */
     public double[] impact;
 
     public Ragdoll(World world, double x, double y, double z, double yawDegrees) {
         this.world = world;
-        double yaw = Math.toRadians(yawDegrees);
-        double fx = -Math.sin(yaw), fz = Math.cos(yaw); // вперёд
-        double lx = fz, lz = -fx;                       // влево от игрока
-        for (int i = 0; i < COUNT; i++) {
-            double[] m = POSE[i];
-            p[i][0] = x + (lx * m[0] + fx * m[2]) * PX;
-            p[i][1] = y + m[1] * PX + (i >= RF ? RADIUS[i] * PX : 0);
-            p[i][2] = z + (lz * m[0] + fz * m[2]) * PX;
-            old[i] = p[i].clone();
-        }
-        // туловище жёсткое
-        int[] torso = {LS, RS, LH, RH, FRONT};
-        for (int a = 0; a < torso.length; a++)
-            for (int b = a + 1; b < torso.length; b++) link(torso[a], torso[b], 1.0);
-        link(HEAD, LS, 0.9);
-        link(HEAD, RS, 0.9);
-        link(HEAD, FRONT, 0.12); // шея чуть болтается
-        link(HEAD, LH, 0.25);
-        link(HEAD, RH, 0.25);
-        link(RS, RE, 1);
-        link(RE, RW, 1);
-        link(LS, LE, 1);
-        link(LE, LW, 1);
-        link(RH, RK, 1);
-        link(RK, RF, 1);
-        link(LH, LK, 1);
-        link(LK, LF, 1);
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.yaw = Math.toRadians(yawDegrees);
+        build();
     }
 
-    private void link(int a, int b, double stiffness) {
-        links.add(new double[]{a, b, distance(p[a], p[b]), stiffness});
+    /** Отброс: лицом тело должно смотреть против направления полёта. */
+    public void launch(double dirX, double dirZ, double power) {
+        vx = dirX * power;
+        vz = dirZ * power;
+        vy = 5.2;
+        start(State.FLY);
     }
 
-    private static double distance(double[] a, double[] b) {
-        double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    public void sit() {
+        start(State.SIT);
     }
 
-    /** Добавить скорость точке (блоков в секунду). */
-    public void push(int i, double vx, double vy, double vz) {
-        old[i][0] -= vx * STEP;
-        old[i][1] -= vy * STEP;
-        old[i][2] -= vz * STEP;
+    private void start(State next) {
+        state = next;
+        from = pose.clone();
+        time = 0;
     }
 
     public boolean touchingFloor(int i) {
-        return onFloor[i];
+        return state == State.LANDED;
     }
 
     public double speed(int i) {
-        return distance(p[i], old[i]) / STEP;
+        return Math.sqrt(vx * vx + vz * vz);
     }
 
     public void step() {
-        for (int i = 0; i < COUNT; i++) {
-            for (int k = 0; k < 3; k++) {
-                double v = (p[i][k] - old[i][k]) * 0.998;
-                old[i][k] = p[i][k];
-                p[i][k] += v;
-            }
-            p[i][1] -= 20.0 * STEP * STEP;
-            onFloor[i] = false;
-        }
-        for (int it = 0; it < 8; it++) {
-            for (double[] l : links) solve((int) l[0], (int) l[1], l[2], l[3], false);
-            // суставы не складываются внутрь себя
-            solve(RH, RF, 7 * PX, 0.5, true);
-            solve(LH, LF, 7 * PX, 0.5, true);
-            solve(RS, RW, 6 * PX, 0.3, true);
-            solve(LS, LW, 6 * PX, 0.3, true);
-            solve(RK, LK, 3.5 * PX, 0.5, true);
-            solve(RF, LF, 3.5 * PX, 0.5, true);
-            solve(RW, RH, 4 * PX, 0.2, true);
-            solve(LW, LH, 4 * PX, 0.2, true);
-        }
-        // колени гнутся только назад (колено впереди), локти наоборот
-        hinge(RH, RK, RF, 1);
-        hinge(LH, LK, LF, 1);
-        hinge(RS, RE, RW, -1);
-        hinge(LS, LE, LW, -1);
-        boolean hitBefore = impact != null;
-        for (int i = 0; i < COUNT; i++) collide(i);
-        if (!hitBefore && impact != null) crash();
-    }
-
-    /** Удар о стену: тело гасит скорость, ноги отъезжают, и оно сползает на спину. */
-    private void crash() {
-        for (int i = 0; i < COUNT; i++)
-            for (int k = 0; k < 3; k++) old[i][k] = p[i][k] - (p[i][k] - old[i][k]) * 0.2;
-        if (impact[1] > p[RF][1] - 0.5 && Math.abs(impact[5]) > 3.5) {
-            for (int i = RK; i <= LF; i++) push(i, impact[3] * 2.2, 0, impact[4] * 2.2);
-        }
-    }
-
-    private void hinge(int top, int mid, int end, int side) {
-        double fx = p[FRONT][0] - (p[LS][0] + p[RS][0] + p[LH][0] + p[RH][0]) / 4;
-        double fy = p[FRONT][1] - (p[LS][1] + p[RS][1] + p[LH][1] + p[RH][1]) / 4;
-        double fz = p[FRONT][2] - (p[LS][2] + p[RS][2] + p[LH][2] + p[RH][2]) / 4;
-        double len = Math.sqrt(fx * fx + fy * fy + fz * fz);
-        if (len < 1.0e-6) return;
-        fx /= len;
-        fy /= len;
-        fz /= len;
-        double bend = ((p[mid][0] - (p[top][0] + p[end][0]) / 2) * fx
-                + (p[mid][1] - (p[top][1] + p[end][1]) / 2) * fy
-                + (p[mid][2] - (p[top][2] + p[end][2]) / 2) * fz) * side;
-        if (bend >= 0) return;
-        double fix = -bend * 0.25 * side;
-        p[mid][0] += fx * fix;
-        p[mid][1] += fy * fix;
-        p[mid][2] += fz * fix;
-    }
-
-    private void solve(int a, int b, double length, double stiffness, boolean onlyPush) {
-        double dx = p[b][0] - p[a][0], dy = p[b][1] - p[a][1], dz = p[b][2] - p[a][2];
-        double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < 1.0e-6 || (onlyPush && d >= length)) return;
-        double k = (d - length) / d * 0.5 * stiffness;
-        p[a][0] += dx * k;
-        p[a][1] += dy * k;
-        p[a][2] += dz * k;
-        p[b][0] -= dx * k;
-        p[b][1] -= dy * k;
-        p[b][2] -= dz * k;
-    }
-
-    private void collide(int i) {
-        double r = RADIUS[i] * PX;
-        double[] q = p[i];
-        // границы считаем заранее: точка двигается во время перебора
-        int x0 = floor(q[0] - r), x1 = floor(q[0] + r);
-        int y0 = floor(q[1] - r) - 1, y1 = floor(q[1] + r); // -1: заборы выше блока
-        int z0 = floor(q[2] - r), z1 = floor(q[2] + r);
-        for (int x = x0; x <= x1; x++)
-            for (int y = y0; y <= y1; y++)
-                for (int z = z0; z <= z1; z++)
-                    for (double[] box : world.boxes(x, y, z)) collide(i, r, box);
-    }
-
-    private void collide(int i, double r, double[] box) {
-        double[] q = p[i];
-        for (int k = 0; k < 3; k++) if (q[k] <= box[k] - r || q[k] >= box[k + 3] + r) return;
-        // выталкиваем в ту сторону, откуда точка пришла
-        int axis = -1, sign = 0;
-        // чуть ниже верха блока: это пол, а не боковая стенка (иначе цепляется за стыки блоков)
-        if (box[4] + r - q[1] < 0.12) {
-            axis = 1;
-            sign = 1;
-        }
-        double best = Double.MAX_VALUE;
-        for (int k = 0; k < 3 && sign == 0; k++) {
-            double low = old[i][k] <= box[k] - r + 1.0e-4 ? q[k] - (box[k] - r) : Double.MAX_VALUE;
-            double high = old[i][k] >= box[k + 3] + r - 1.0e-4 ? box[k + 3] + r - q[k] : Double.MAX_VALUE;
-            if (low < best) {
-                best = low;
-                axis = k;
-            }
-            if (high < best) {
-                best = high;
-                axis = k;
-            }
-        }
-        if (axis >= 0 && sign == 0) sign = old[i][axis] <= box[axis] - r + 1.0e-4 ? -1 : 1;
-        if (axis < 0) { // уже внутри блока
-            if (box[4] - q[1] < 0.4) {
-                q[1] = box[4] + r; // неглубоко: наверх
-                old[i][1] = q[1];
-            } else {
-                System.arraycopy(old[i], 0, q, 0, 3);
-            }
+        time += STEP;
+        if (state == State.STAND) return;
+        if (state == State.SIT) {
+            sample(SIT);
+            build();
             return;
         }
-        double velocity = (q[axis] - old[i][axis]) / STEP;
-        q[axis] = sign < 0 ? box[axis] - r : box[axis + 3] + r;
-        if (axis == 1) {
-            old[i][1] = q[1] + (velocity < -3 ? velocity * 0.18 * STEP : 0); // лёгкий отскок
-            if (sign > 0) {
-                onFloor[i] = true;
-                friction(i, 0, 2);
+
+        boolean airborne = state == State.FLY || state == State.WALL_HIT;
+        sample(state == State.FLY ? FLIGHT : state == State.LANDED ? LAND : state == State.WALL_HIT ? WALL : SLUMP);
+
+        // горизонтальное движение и стены
+        if (vx != 0 || vz != 0) {
+            double nx = x + vx * STEP, nz = z + vz * STEP;
+            if (blocked(nx, nz)) {
+                hitWall(nx, nz);
+            } else {
+                x = nx;
+                z = nz;
             }
-        } else {
-            if (impact == null && Math.abs(velocity) > 2.5) {
-                double nx = axis == 0 ? sign : 0, nz = axis == 2 ? sign : 0;
-                impact = new double[]{q[0] - nx * r, q[1], q[2] - nz * r, nx, nz, Math.abs(velocity)};
-            }
-            old[i][axis] = q[axis] + velocity * 0.05 * STEP;
-            friction(i, 1, axis == 0 ? 2 : 0);
         }
+        // вертикаль
+        if (airborne || y > ground(x, z) + 0.01) {
+            vy -= GRAVITY * STEP;
+            if (state == State.WALL_HIT) {
+                vy = time < 0.16 ? 0 : Math.max(vy, -3.2); // на миг застыл в стене, потом сползает
+            }
+            double floor = ground(x, z);
+            y += vy * STEP;
+            if (y <= floor) {
+                y = floor;
+                vy = 0;
+                if (state == State.FLY) {
+                    double speed = speed(0);
+                    if (speed > 4.6) {
+                        vx *= 4.6 / speed;
+                        vz *= 4.6 / speed;
+                    }
+                    start(State.LANDED);
+                } else if (state == State.WALL_HIT) {
+                    start(State.SLUMPED);
+                }
+            }
+        }
+        if (state == State.LANDED) { // трение при скольжении
+            double speed = speed(0);
+            double k = speed > 0 ? Math.max(0, speed - 7 * STEP) / speed : 0;
+            vx *= k;
+            vz *= k;
+        }
+        build();
     }
 
-    /** Трение о поверхность: постоянное торможение по двум осям вдоль неё. */
-    private void friction(int i, int a, int b) {
-        double va = p[i][a] - old[i][a], vb = p[i][b] - old[i][b];
-        double speed = Math.sqrt(va * va + vb * vb);
-        if (speed < 1.0e-9) return;
-        double k = Math.max(0, speed - 7.0 * STEP * STEP) / speed;
-        old[i][a] = p[i][a] - va * k;
-        old[i][b] = p[i][b] - vb * k;
+    /** Плавно ведём позу по кадрам; первый отрезок начинается с того, что было. */
+    private void sample(double[][] keys) {
+        double[] a = from;
+        double start = 0;
+        for (double[] b : keys) {
+            if (b[0] <= 0) continue;
+            if (time < b[0]) {
+                double t = (time - start) / (b[0] - start);
+                // большое падение разгоняется, остальное плавно
+                t = b[1] < a[1] - 10 ? t * t : t * t * (3 - 2 * t);
+                for (int i = 1; i < pose.length; i++) pose[i] = a[i] + (b[i] - a[i]) * t;
+                return;
+            }
+            a = b;
+            start = b[0];
+        }
+        System.arraycopy(a, 1, pose, 1, pose.length - 1);
     }
 
-    private static int floor(double v) {
-        return (int) Math.floor(v);
+    /** Точки суставов из текущей позы. */
+    private void build() {
+        double hip = pose[1], lean = pose[2], head = pose[3];
+        double arm = pose[4], fore = pose[5], thigh = pose[6], shin = pose[7], spread = pose[8];
+        double uy = Math.cos(lean), uz = Math.sin(lean);
+
+        set(LH, 2, hip, 0);
+        set(RH, -2, hip, 0);
+        double sy = hip + 10 * uy, sz = 10 * uz;
+        set(LS, 5, sy, sz);
+        set(RS, -5, sy, sz);
+        set(FRONT, 0, hip + 6 * uy - 3 * uz, 6 * uz + 3 * uy);
+        set(HEAD, 0, sy + 2 * uy + 4 * Math.cos(lean + head), sz + 2 * uz + 4 * Math.sin(lean + head));
+
+        // правая и левая стороны чуть различаются, чтобы не было "манекена"
+        double asym = Math.min(1, Math.abs(arm) + Math.abs(thigh)) * 0.16;
+        limb(RE, RW, -1, sy, sz, arm + asym, fore + asym, 4, 6, 5, spread);
+        limb(LE, LW, 1, sy, sz, arm - asym, fore - asym, 4, 6, 5, spread);
+        boolean lying = hip < 5;
+        double legAsym = lying ? asym * 0.4 : asym;
+        limb(RK, RF, -1, hip, 0, thigh - legAsym, shin - legAsym, 6, 6, 2, spread * 0.4);
+        limb(LK, LF, 1, hip, 0, thigh + legAsym, shin + legAsym, 6, 6, 2, spread * 0.4);
     }
 
-    /** Руки прижаты к телу (цепи). */
-    public void bindArms() {
-        link(RW, RH, 0.8);
-        link(LW, LH, 0.8);
-        link(RE, FRONT, 0.5);
-        link(LE, FRONT, 0.5);
+    private void limb(int mid, int end, int side, double rootY, double rootZ, double a, double b,
+                      double upper, double lower, double width, double spread) {
+        double my = rootY - upper * Math.cos(a), mz = rootZ + upper * Math.sin(a);
+        double ey = my - lower * Math.cos(b), ez = mz + lower * Math.sin(b);
+        // под пол конечности не уходят
+        set(mid, side * (width + spread * 0.7), Math.max(1.6, my), mz);
+        set(end, side * (width + spread * 1.4), Math.max(1.6, ey), ez);
     }
 
-    /** Цепи сдёргивают вперёд и вниз: ноги подкашиваются. */
-    public void yank() {
-        double fx = p[FRONT][0] - (p[LS][0] + p[RS][0] + p[LH][0] + p[RH][0]) / 4;
-        double fz = p[FRONT][2] - (p[LS][2] + p[RS][2] + p[LH][2] + p[RH][2]) / 4;
-        double len = Math.max(1.0e-6, Math.sqrt(fx * fx + fz * fz));
-        fx /= len;
-        fz /= len;
-        push(RK, fx * 2.0, 0, fz * 2.0);
-        push(LK, fx * 1.6, 0, fz * 1.6);
-        push(LS, fx * 1.2, -1.5, fz * 1.2);
-        push(RS, fx * 1.2, -1.5, fz * 1.2);
-        push(HEAD, fx * 1.5, -1.0, fz * 1.5);
+    /** Из координат модели (пиксели: влево, вверх, вперёд) в мир. */
+    private void set(int i, double left, double up, double forward) {
+        double sin = Math.sin(yaw), cos = Math.cos(yaw);
+        p[i][0] = x + (cos * left - sin * forward) * PX;
+        p[i][1] = y + up * PX;
+        p[i][2] = z + (sin * left + cos * forward) * PX;
     }
 
-    /** Натяжение цепей: постоянное ускорение вниз, вызывать перед каждым шагом. */
-    public void pull(double strength) {
-        for (int i : new int[]{LS, RS, LH, RH}) p[i][1] -= strength * STEP * STEP;
-    }
-
-    /** Бросок по направлению удара: верх летит быстрее низа, поэтому тело падает на спину. */
-    public void launch(double dirX, double dirZ, double power) {
-        double base = p[RF][1];
+    /** Насколько тело выступает за таз по направлению полёта (голова или спина). */
+    private double reach(double dx, double dz) {
+        double reach = 0;
         for (int i = 0; i < COUNT; i++) {
-            double h = Math.max(0, Math.min(1.2, (p[i][1] - base) / 1.6));
-            double speed = power * (0.55 + 0.75 * h);
-            push(i, dirX * speed, 5.2 - 0.9 * h, dirZ * speed);
+            double d = (p[i][0] - x) * dx + (p[i][2] - z) * dz;
+            double r = (i == HEAD ? 4 : 2.2) * PX;
+            reach = Math.max(reach, d + r);
         }
+        return reach;
+    }
+
+    private boolean blocked(double nx, double nz) {
+        double speed = Math.sqrt(vx * vx + vz * vz);
+        double dx = vx / speed, dz = vz / speed, reach = reach(dx, dz);
+        double px = nx + dx * reach, pz = nz + dz * reach;
+        double height = y + Math.max(3, pose[1]) * PX;
+        return solid(px, height, pz) || solid(px, height + (state == State.LANDED ? 0 : 0.35), pz);
+    }
+
+    private void hitWall(double nx, double nz) {
+        double speed = speed(0);
+        double dx = vx / speed, dz = vz / speed, reach = reach(dx, dz);
+        double height = y + Math.max(3, pose[1]) * PX;
+        // с какой стороны блока врезались
+        boolean alongX = solid(nx + dx * reach, height, z + dz * reach) && Math.abs(vx) > 0.01;
+        double normalX = alongX ? -Math.signum(vx) : 0, normalZ = alongX ? 0 : -Math.signum(vz);
+        double hitX = x + dx * reach, hitZ = z + dz * reach;
+        if (alongX) {
+            hitX = vx > 0 ? Math.floor(nx + dx * reach) : Math.floor(nx + dx * reach) + 1;
+        } else {
+            hitZ = vz > 0 ? Math.floor(nz + dz * reach) : Math.floor(nz + dz * reach) + 1;
+        }
+        vx = 0;
+        vz = 0;
+        if (state != State.FLY || speed < 2.5) return; // на полу просто упёрся
+        impact = new double[]{hitX, height + 0.25, hitZ, normalX, normalZ, speed};
+        // спиной к стене
+        yaw = Math.atan2(-normalX, normalZ);
+        if (alongX) x = hitX + normalX * 4.2 * PX;
+        else z = hitZ + normalZ * 4.2 * PX;
+        vy = 0;
+        pose[2] = -0.12; // спина сразу плашмя по стене, иначе голова уходит в блок
+        pose[3] = -0.10;
+        start(State.WALL_HIT);
+        build();
+    }
+
+    private boolean solid(double px, double py, double pz) {
+        int bx = (int) Math.floor(px), by = (int) Math.floor(py), bz = (int) Math.floor(pz);
+        for (int k = by - 1; k <= by; k++) // блок ниже: заборы выше одного блока
+            for (double[] b : world.boxes(bx, k, bz))
+                if (px >= b[0] && px <= b[3] && py > b[1] && py < b[4] && pz >= b[2] && pz <= b[5]) return true;
+        return false;
+    }
+
+    /** Верх ближайшей опоры под точкой. */
+    private double ground(double px, double pz) {
+        int bx = (int) Math.floor(px), bz = (int) Math.floor(pz);
+        for (int by = (int) Math.floor(y + 0.5); by > y - 12; by--) {
+            double top = -Double.MAX_VALUE;
+            for (double[] b : world.boxes(bx, by, bz))
+                if (px >= b[0] && px <= b[3] && pz >= b[2] && pz <= b[5] && b[4] <= y + 0.6) top = Math.max(top, b[4]);
+            if (top > -Double.MAX_VALUE) return top;
+        }
+        return y - 12;
     }
 }

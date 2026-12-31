@@ -25,7 +25,7 @@ import java.util.List;
 /** Копия убитого игрока с физикой и следы от неё. */
 public class Corpse {
     private static final float PX = (float) Ragdoll.PX;
-    private static final double RELEASE = 1.1; // когда цепи начинают тянуть
+    private static final double LIFT = 0.9; // когда цепи поднимают (бросают на 1.4 с позже)
     private static final double FLING_SPEED = 6.6; // блоков в секунду при силе 100%
 
     private final Entity original; // null для предпросмотра
@@ -98,7 +98,7 @@ public class Corpse {
     }
 
     private double bodyTime() {
-        return (effect == Config.CHAINS ? RELEASE + 1.0 : 1.4) + lieTime;
+        return (effect == Config.CHAINS ? LIFT + 2.2 : 1.6) + lieTime;
     }
 
     public boolean finished() {
@@ -113,9 +113,8 @@ public class Corpse {
         long now = System.nanoTime();
         double dt = Math.min(0.1, (now - lastFrame) / 1e9);
         lastFrame = now;
-        if (effect == Config.CHAINS && !started && t >= RELEASE) {
-            ragdoll.bindArms();
-            ragdoll.yank();
+        if (effect == Config.CHAINS && !started && t >= LIFT) {
+            ragdoll.sit();
             started = true;
             pending = 0;
         }
@@ -123,7 +122,6 @@ public class Corpse {
         pending += dt;
         while (pending >= Ragdoll.STEP) {
             pending -= Ragdoll.STEP;
-            if (effect == Config.CHAINS) ragdoll.pull(14);
             ragdoll.step();
             if (effect == Config.FLING) marks.track(client.world, ragdoll);
         }
@@ -149,9 +147,9 @@ public class Corpse {
         }
         float squeeze = effect == Config.CHAINS ? 1f - 0.12f * (float) ease((t - 0.6) / 0.35) : 1f;
         // дрожь, пока пытается вырваться
-        if (effect == Config.CHAINS && !started && t > 0.55) {
+        if (effect == Config.CHAINS && t > 0.55 && t < Chains.DROP) {
             float shake = (float) (Math.sin(t * 55) * 0.018);
-            for (int i = 0; i < Ragdoll.RF; i++) p[i].add(shake, 0, shake * 0.6f);
+            for (int i = 0; i < Ragdoll.RK; i++) p[i].add(shake, 0, shake * 0.6f);
         }
 
         BlockPos lightPos = BlockPos.ofFloored(ragdoll.p[Ragdoll.FRONT][0], ragdoll.p[Ragdoll.FRONT][1] + 0.3,

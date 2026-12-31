@@ -13,6 +13,7 @@ import java.util.List;
 /** Металлические цепи: обматывают тело, сжимают и тянут к полу. */
 public class Chains {
     private static final Identifier WHITE = Identifier.of("killeffect", "textures/white.png");
+    public static final double DROP = 2.3; // секунда, когда цепи отпускают
     private static final float LINK = 0.13f; // длина звена в блоках
 
     public static void render(WorldRenderContext context, MatrixStack.Entry entry, int light, int alpha, double t,
@@ -40,21 +41,32 @@ public class Chains {
             chain(mesh, loop);
         }
 
-        // четыре цепи из пола
-        for (int i = 0; i < 4; i++) {
-            double a = Math.PI / 4 + Math.PI / 2 * i;
-            Vector3f anchor = ground.transformPosition(new Vector3f((float) Math.cos(a) * 1.4f, 0.02f,
-                    (float) Math.sin(a) * 1.4f));
-            Vector3f chest = body.transformPosition(new Vector3f((float) Math.signum(Math.cos(a)) * 8.5f * squeeze,
-                    19, (float) Math.signum(Math.sin(a)) * 3f * squeeze));
-            Vector3f tip = new Vector3f(anchor).lerp(chest, (float) wrap);
-            // пока не натянута, цепь провисает
-            float sag = 0.35f * (float) (1.0 - Corpse.ease((t - 0.7) / 0.4));
+        // четыре цепи из пола и четыре сверху, которые поднимают
+        for (int i = 0; i < 8; i++) {
+            boolean top = i >= 4;
+            double a = Math.PI / 4 + Math.PI / 2 * i + (top ? 0.25 : 0);
+            float radius = top ? 1.7f : 1.4f;
+            Vector3f anchor = ground.transformPosition(new Vector3f((float) Math.cos(a) * radius, top ? 3.4f : 0.02f,
+                    (float) Math.sin(a) * radius));
+            Vector3f hold = body.transformPosition(new Vector3f((float) Math.signum(Math.cos(a)) * 8.5f * squeeze,
+                    top ? 22 : 14, (float) Math.signum(Math.sin(a)) * 3f * squeeze));
+            double grow = top ? Corpse.ease((t - 0.45) / 0.4) : wrap;
+            if (grow <= 0 || t > DROP + 0.7) continue;
+            Vector3f tip = new Vector3f(anchor).lerp(hold, (float) grow);
+            double falling = Math.max(0, t - DROP);
+            if (falling > 0) {
+                // отпустили: конец цепи отлетает к своему креплению
+                tip.lerp(anchor, (float) Corpse.ease(falling / 0.7));
+            }
+            // свободная цепь провисает, натянутая прямая
+            float sag = falling > 0 ? (float) Math.min(1.2, falling * 3)
+                    : top ? 0f : 0.3f * (float) (1.0 - Corpse.ease((t - 0.8) / 0.4));
+            float floor = ground.transformPosition(new Vector3f(0, 0.02f, 0)).y;
             List<Vector3f> strand = new ArrayList<>();
-            for (int k = 0; k <= 8; k++) {
-                float f = k / 8f;
+            for (int k = 0; k <= 10; k++) {
+                float f = k / 10f;
                 Vector3f point = new Vector3f(anchor).lerp(tip, f);
-                point.y = Math.max(anchor.y, point.y - sag * 4 * f * (1 - f));
+                point.y = Math.max(floor, point.y - sag * 4 * f * (1 - f));
                 strand.add(point);
             }
             chain(mesh, strand);
